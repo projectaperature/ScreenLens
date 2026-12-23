@@ -17,6 +17,16 @@ ScreenLens is built around strict RAM-only live reading:
 - **Restricted permissions & crash recovery:** Electron session permission handlers allow only `media`/`display-capture` from the `app://screenlens` origin, with renderer crash recovery and unhandled rejection guards.
 - **Excluded from its own capture:** `win.setContentProtection(true)` is enabled by default on Windows so the overlay does not capture itself, and live video tracks stop automatically when the overlay is hidden.
 
+> [!NOTE]
+> **Windows SmartScreen warning (`Windows protected your PC`)**
+> Because ScreenLens is a free, open-source project demo, `ScreenLens-Setup.exe` is **unsigned** (commercial Windows code-signing certificates typically cost around $200–$400/year). Windows SmartScreen flags most new unsigned executables by default.
+>
+> To install:
+> 1. Click **More info** on the SmartScreen popup.
+> 2. Click **Run anyway**.
+>
+> *Prefer not to run an unsigned installer?* You can inspect the code and run it directly from source with `npm install` and `npm start`.
+> 
 ## Quick Start
 
 1. Download and run **`ScreenLens-Setup.exe`** from the GitHub Releases page (`v2.1.0`).

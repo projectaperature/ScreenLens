@@ -6,7 +6,7 @@ A native Windows floating overlay powered by Electron and the Interactions API. 
 
 
 # WARNING!
-This app requires a Google Gemini© api token. The app will not work until a token is pasted in the settings.
+This app requires a Google Gemini© API token. The app will not work until a token is pasted in the settings.
 
 
 ScreenLens is built around strict RAM-only live reading:

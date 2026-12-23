@@ -217,9 +217,17 @@ function getCursorDisplay() {
   }
 }
 
+function getOverlaySize(display) {
+  const targetWidth = Math.round(Math.min(720, Math.max(OVERLAY_WIDTH, display.workArea.width * 0.3)));
+  const targetHeight = Math.round(Math.min(820, Math.max(OVERLAY_HEIGHT, display.workArea.height * 0.6)));
+  return {
+    width: Math.min(targetWidth, display.bounds.width),
+    height: Math.min(targetHeight, display.workArea.height),
+  };
+}
+
 function positionWindowOnDisplay(win, display) {
-  const w = Math.min(OVERLAY_WIDTH, display.bounds.width);
-  const h = Math.min(OVERLAY_HEIGHT, display.workArea.height);
+  const { width: w, height: h } = getOverlaySize(display);
   const x = Math.round(display.bounds.x + (display.bounds.width - w) / 2);
   const y = display.bounds.y;
   win.setBounds({ x, y, width: w, height: h });
@@ -578,8 +586,7 @@ function setupDisplayMediaHandler() {
 
 function createMainWindow() {
   const display = getCursorDisplay();
-  const width = Math.min(OVERLAY_WIDTH, display.bounds.width);
-  const height = Math.min(OVERLAY_HEIGHT, display.workArea.height);
+  const { width, height } = getOverlaySize(display);
   const x = Math.round(display.bounds.x + (display.bounds.width - width) / 2);
   const y = display.bounds.y;
 

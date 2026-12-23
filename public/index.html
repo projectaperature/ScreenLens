@@ -46,6 +46,13 @@
               </svg>
             </button>
 
+            <button id="history-btn" type="button" class="ghost-btn" title="History (Ctrl+H)" aria-label="Conversation history" aria-haspopup="dialog" aria-controls="history-dialog">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <polyline points="12 7 12 12 15.5 14"/>
+              </svg>
+            </button>
+
             <button id="settings-btn" type="button" class="ghost-btn" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings-dialog">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"/>
@@ -234,6 +241,10 @@
             <span>Allow local file search (no screenshot sent)</span>
           </label>
           <label class="checkbox-label">
+            <input id="allow-app-launch-checkbox" type="checkbox" checked>
+            <span>Allow opening local apps (e.g. &ldquo;open Zen browser&rdquo;, no screenshot sent)</span>
+          </label>
+          <label class="checkbox-label">
             <input id="read-aloud-checkbox" type="checkbox">
             <span>Read answers aloud</span>
           </label>
@@ -251,6 +262,38 @@
       <div class="modal-footer">
         <span class="modal-footnote">Zero-storage: <code>store: false</code> · RAM-only · No screenshots saved.</span>
         <button type="button" class="btn" id="settings-done-btn">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- History Dialog (strictly text-only local conversations, zero screenshots) -->
+  <dialog id="history-dialog" class="modal" closedby="any" aria-labelledby="history-title">
+    <div class="modal-surface">
+      <div class="modal-header">
+        <h2 id="history-title">History</h2>
+        <button type="button" class="icon-btn sm" id="history-close-btn" aria-label="Close history">×</button>
+      </div>
+
+      <div class="modal-body">
+        <input
+          id="history-search-input"
+          class="history-search"
+          type="search"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Search past conversations…"
+          aria-label="Search past conversations"
+        >
+        <div id="history-list" class="history-list" role="list" aria-label="Saved conversations"></div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-footnote">Text-only · Stored locally · Zero screenshots.</span>
+        <div class="history-footer-actions">
+          <button type="button" class="btn btn-ghost" id="history-clear-btn">Clear All</button>
+          <button type="button" class="btn" id="history-new-btn">New Chat</button>
+          <button type="button" class="btn btn-accent" id="history-done-btn">Done</button>
+        </div>
       </div>
     </div>
   </dialog>

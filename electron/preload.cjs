@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('screenLens', {
 
   searchFiles: (question) => ipcRenderer.invoke('files:search', { question }),
   revealFile: (filePath) => ipcRenderer.invoke('files:reveal', { filePath }),
+  launchApp: (question) => ipcRenderer.invoke('apps:launch', { question }),
+  openAppTarget: (target) => ipcRenderer.invoke('apps:openTarget', { target }),
 
   askStart: (payload) => ipcRenderer.invoke('ask:start', payload),
   askAbort: (requestId) => ipcRenderer.invoke('ask:abort', { requestId }),
@@ -34,4 +36,5 @@ contextBridge.exposeInMainWorld('screenLens', {
   onAskEvent: (callback) => subscribe('ask:event', callback),
   onOverlayVisibility: (callback) => subscribe('overlay:visibility', callback),
   onOpenSettings: (callback) => subscribe('app:openSettings', callback),
+  onOpenHistory: (callback) => subscribe('app:openHistory', callback),
 });

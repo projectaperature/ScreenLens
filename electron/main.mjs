@@ -29,6 +29,7 @@ import {
   testApiKey,
 } from './gemini.mjs';
 import { isAllowedRevealPath, searchLocalFiles } from './file-search.mjs';
+import { isAllowedAppTarget, resolveAppLaunch } from './app-launcher.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -97,6 +98,7 @@ const DEFAULT_PREFS = {
   stopStreamOnHide: true,
   hideOnBlur: true,
   allowFileSearch: true,
+  allowAppLaunch: true,
 };
 
 let prefs = { ...DEFAULT_PREFS };
@@ -106,6 +108,7 @@ function getPrefsPath() {
 }
 
 function loadPrefs() {
+  if (isSmokeTest) return;
   try {
     const file = getPrefsPath();
     if (!fs.existsSync(file)) return;
@@ -128,6 +131,9 @@ function loadPrefs() {
     if (typeof raw.allowFileSearch === 'boolean') {
       prefs.allowFileSearch = raw.allowFileSearch;
     }
+    if (typeof raw.allowAppLaunch === 'boolean') {
+      prefs.allowAppLaunch = raw.allowAppLaunch;
+    }
   } catch {
     // Use defaults if preferences cannot be read
   }
@@ -146,6 +152,7 @@ function savePrefs() {
       stopStreamOnHide: Boolean(prefs.stopStreamOnHide),
       hideOnBlur: Boolean(prefs.hideOnBlur),
       allowFileSearch: Boolean(prefs.allowFileSearch),
+      allowAppLaunch: Boolean(prefs.allowAppLaunch),
     };
     fs.writeFileSync(getPrefsPath(), JSON.stringify(payload, null, 2), 'utf8');
   } catch {
@@ -362,6 +369,23 @@ function updateTrayMenu() {
       click: (item) => {
         prefs.allowFileSearch = item.checked;
         savePrefs();
+      },
+    },
+    {
+      label: 'Allow Opening Local Apps',
+      type: 'checkbox',
+      checked: Boolean(prefs.allowAppLaunch),
+      click: (item) => {
+        prefs.allowAppLaunch = item.checked;
+        savePrefs();
+      },
+    },
+    {
+      label: 'History…',
+      click: () => {
+        isSettingsOpen = true;
+        showOverlay();
+        mainWindow?.webContents.send('app:openHistory');
       },
     },
     {
@@ -679,6 +703,7 @@ function registerIpcHandlers() {
       stopStreamOnHide: Boolean(prefs.stopStreamOnHide),
       hideOnBlur: Boolean(prefs.hideOnBlur),
       allowFileSearch: Boolean(prefs.allowFileSearch),
+      allowAppLaunch: Boolean(prefs.allowAppLaunch),
     },
     selectedSourceId,
   }));
@@ -725,6 +750,9 @@ function registerIpcHandlers() {
     if (typeof patch.allowFileSearch === 'boolean') {
       prefs.allowFileSearch = patch.allowFileSearch;
     }
+    if (typeof patch.allowAppLaunch === 'boolean') {
+      prefs.allowAppLaunch = patch.allowAppLaunch;
+    }
     savePrefs();
     updateTrayMenu();
     result.prefs = {
@@ -734,6 +762,7 @@ function registerIpcHandlers() {
       stopStreamOnHide: Boolean(prefs.stopStreamOnHide),
       hideOnBlur: Boolean(prefs.hideOnBlur),
       allowFileSearch: Boolean(prefs.allowFileSearch),
+      allowAppLaunch: Boolean(prefs.allowAppLaunch),
     };
     return result;
   });
@@ -764,6 +793,97 @@ function registerIpcHandlers() {
     }
     shell.showItemInFolder(targetPath);
     return { ok: true };
+  });
+
+  const executeApprovedAppTarget = async (targetObj) => {
+    if (!targetObj || !isAllowedAppTarget(targetObj)) {
+      return { ok: false, error: 'Target app is not in the trusted local allowlist.' };
+    }
+    if (targetObj.targetPath === 'ms-settings:') {
+      await shell.openExternal('ms-settings:');
+      return { ok: true };
+    }
+    const openErr = await shell.openPath(targetObj.targetPath);
+    if (openErr) {
+      return { ok: false, error: openErr };
+    }
+    return { ok: true };
+  };
+
+  ipcMain.handle('apps:launch', async (_e, payload) => {
+    const resolved = resolveAppLaunch(payload?.question || '');
+    if (!resolved.matchedIntent) {
+      return { matchedIntent: false, launched: false, app: null, candidates: [], disabled: false, target: '' };
+    }
+    if (!prefs.allowAppLaunch) {
+      return {
+        matchedIntent: true,
+        launched: false,
+        app: null,
+        candidates: [],
+        disabled: true,
+        target: resolved.target,
+      };
+    }
+
+    const best = resolved.bestMatch;
+    if (!best) {
+      return {
+        matchedIntent: true,
+        launched: false,
+        app: null,
+        candidates: [],
+        disabled: false,
+        target: resolved.target,
+      };
+    }
+
+    // Auto-launch when exact/dominant match; otherwise return candidates for click-to-open
+    const second = resolved.candidates[1];
+    const shouldAutoLaunch =
+      resolved.candidates.length === 1 ||
+      best.score >= 92 ||
+      !second ||
+      best.score - second.score >= 12;
+
+    if (shouldAutoLaunch) {
+      const execRes = await executeApprovedAppTarget(best);
+      if (execRes.ok) {
+        return {
+          matchedIntent: true,
+          launched: true,
+          app: { id: best.id, name: best.name, kind: best.kind, targetPath: best.targetPath },
+          candidates: resolved.candidates,
+          disabled: false,
+          target: resolved.target,
+        };
+      }
+      return {
+        matchedIntent: true,
+        launched: false,
+        app: null,
+        candidates: resolved.candidates,
+        disabled: false,
+        target: resolved.target,
+        error: execRes.error,
+      };
+    }
+
+    return {
+      matchedIntent: true,
+      launched: false,
+      app: null,
+      candidates: resolved.candidates,
+      disabled: false,
+      target: resolved.target,
+    };
+  });
+
+  ipcMain.handle('apps:openTarget', async (_e, payload) => {
+    if (!prefs.allowAppLaunch) {
+      return { ok: false, error: 'Opening local apps is disabled in Settings.' };
+    }
+    return executeApprovedAppTarget(payload?.target);
   });
 
   ipcMain.handle('ask:start', async (event, payload) => {
@@ -913,6 +1033,12 @@ async function runSmokeTest() {
       hasSetSettingsOpen: typeof window.screenLens?.setSettingsOpen === 'function',
       hasSearchFiles: typeof window.screenLens?.searchFiles === 'function',
       hasRevealFile: typeof window.screenLens?.revealFile === 'function',
+      hasLaunchApp: typeof window.screenLens?.launchApp === 'function',
+      hasHistoryControls: Boolean(
+        document.querySelector('#history-btn') &&
+        document.querySelector('#history-dialog') &&
+        document.querySelector('#history-list')
+      ),
       hasA11yControls: Boolean(
         document.querySelector('#high-contrast-checkbox') &&
         document.querySelector('#large-text-checkbox') &&
@@ -973,6 +1099,8 @@ async function runSmokeTest() {
     !domCheck.hasSetSettingsOpen ||
     !domCheck.hasSearchFiles ||
     !domCheck.hasRevealFile ||
+    !domCheck.hasLaunchApp ||
+    !domCheck.hasHistoryControls ||
     !domCheck.hasA11yControls ||
     !domCheck.title.includes('ScreenLens') ||
     !domCheck.hasGlassIsland ||

@@ -18,6 +18,11 @@ import {
   isAllowedRevealPath,
   searchLocalFiles,
 } from '../electron/file-search.mjs';
+import {
+  detectAppLaunchIntent,
+  isAllowedAppTarget,
+  resolveAppLaunch,
+} from '../electron/app-launcher.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -188,6 +193,7 @@ async function runTests() {
   const mainSrc = fs.readFileSync(path.join(ROOT, 'electron', 'main.mjs'), 'utf8');
   const geminiSrc = fs.readFileSync(path.join(ROOT, 'electron', 'gemini.mjs'), 'utf8');
   const fileSearchSrc = fs.readFileSync(path.join(ROOT, 'electron', 'file-search.mjs'), 'utf8');
+  const appLauncherSrc = fs.readFileSync(path.join(ROOT, 'electron', 'app-launcher.mjs'), 'utf8');
   const preloadSrc = fs.readFileSync(path.join(ROOT, 'electron', 'preload.cjs'), 'utf8');
   const appSrc = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
   const indexSrc = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
@@ -196,8 +202,9 @@ async function runTests() {
   assert.ok(!/previous_interaction_id/.test(geminiSrc), 'gemini.mjs must not use previous_interaction_id');
   assert.ok(/thumbnailSize:\s*\{\s*width:\s*0,\s*height:\s*0\s*\}/.test(mainSrc), 'main.mjs must disable desktopCapturer thumbnails');
   assert.ok(mainSrc.includes('setContentProtection'), 'main.mjs must call setContentProtection');
-  assert.ok(!/os\.tmpdir|capture-screen\.ps1|a\.download|showSaveFilePicker/.test(mainSrc + geminiSrc + fileSearchSrc + preloadSrc + appSrc));
+  assert.ok(!/os\.tmpdir|capture-screen\.ps1|a\.download|showSaveFilePicker/.test(mainSrc + geminiSrc + fileSearchSrc + appLauncherSrc + preloadSrc + appSrc));
   assert.ok(!/writeFile|readFile\b/.test(fileSearchSrc), 'file-search.mjs must be metadata-only (no readFile/writeFile)');
+  assert.ok(!/writeFile|readFile\b|child_process|\bexec\b|\bspawn\b|powershell/i.test(appLauncherSrc), 'app-launcher.mjs must be metadata-only with zero shell execution');
   assert.ok(!/FileReader|clipboard\.read|lightbox-dialog/.test(appSrc + indexSrc), 'No upload/paste/lightbox screenshot controls allowed');
   assert.ok(!/\.src\s*=.*toDataURL/.test(appSrc), 'Must never assign encoded canvas frames to DOM img.src');
   assert.ok(appSrc.includes('canvas.width = 0'), 'Offscreen canvas must be wiped immediately');
@@ -250,7 +257,46 @@ async function runTests() {
   }
   pass('Scoped metadata-only file search, reveal allowlist, and zero-screenshot enforcement');
 
-  // 8. Packaging config, permission/crash resilience, and input edge cases
+  // 8. Safe local app launcher intent, matching, and allowlist enforcement
+  assert.equal(detectAppLaunchIntent('open Zen browser').isAppLaunch, true);
+  assert.equal(detectAppLaunchIntent('launch Spotify').isAppLaunch, true);
+  assert.equal(detectAppLaunchIntent('/open notepad').isAppLaunch, true);
+  assert.equal(detectAppLaunchIntent('please start VS Code').isAppLaunch, true);
+  assert.equal(detectAppLaunchIntent('what is open on my screen?').isAppLaunch, false);
+  assert.equal(detectAppLaunchIntent('open resume.pdf').isAppLaunch, false);
+  assert.equal(detectAppLaunchIntent('open https://example.com').isAppLaunch, false);
+  assert.equal(detectAppLaunchIntent('open chrome and explain this error').isAppLaunch, false);
+
+  const tmpAppDir = path.join(ROOT, 'test', '.tmp-app-launch-test');
+  fs.rmSync(tmpAppDir, { recursive: true, force: true });
+  try {
+    fs.mkdirSync(tmpAppDir, { recursive: true });
+    const zenPath = path.join(tmpAppDir, 'Zen.lnk');
+    const codePath = path.join(tmpAppDir, 'Visual Studio Code.lnk');
+    const evilBat = path.join(tmpAppDir, 'evil.bat');
+    fs.writeFileSync(zenPath, 'dummy', 'utf8');
+    fs.writeFileSync(codePath, 'dummy', 'utf8');
+    fs.writeFileSync(evilBat, '@echo off', 'utf8');
+
+    const zenRes = resolveAppLaunch('open Zen browser', { roots: [tmpAppDir], includeBuiltins: false });
+    assert.equal(zenRes.matchedIntent, true);
+    assert.equal(zenRes.bestMatch?.name, 'Zen');
+    assert.equal(isAllowedAppTarget(zenRes.bestMatch, [tmpAppDir]), true);
+
+    const vsRes = resolveAppLaunch('open vscode', { roots: [tmpAppDir], includeBuiltins: false });
+    assert.equal(vsRes.matchedIntent, true);
+    assert.equal(vsRes.bestMatch?.name, 'Visual Studio Code');
+
+    assert.equal(isAllowedAppTarget({ kind: 'shortcut', targetPath: evilBat }, [tmpAppDir]), false);
+    assert.equal(isAllowedAppTarget({ kind: 'shortcut', targetPath: path.join(tmpAppDir, '..', 'evil.lnk') }, [tmpAppDir]), false);
+    assert.equal(isAllowedAppTarget({ kind: 'builtin', targetPath: 'C:\\Temp\\arbitrary.exe' }, [tmpAppDir]), false);
+    assert.equal(isAllowedAppTarget({ kind: 'builtin', targetPath: 'ms-settings:' }, [tmpAppDir]), true);
+  } finally {
+    fs.rmSync(tmpAppDir, { recursive: true, force: true });
+  }
+  pass('Safe local app launcher intent, matching, and allowlist enforcement');
+
+  // 9. Packaging config, permission/crash resilience, and input edge cases
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.build?.compression, 'maximum', 'build.compression must be maximum');
   assert.equal(pkg.build?.win?.signExecutable, false, 'build.win.signExecutable must be false to keep embedded icon');
@@ -276,7 +322,7 @@ async function runTests() {
   );
   pass('Packaging config, permission/crash resilience, and input edge cases');
 
-  // 9. Real Electron headless smoke test (top-center liquid glass + zero-storage checks)
+  // 10. Real Electron headless smoke test (top-center liquid glass + zero-storage checks)
   const electronLine = await runElectronSmoke();
   console.log(`  ${electronLine}`);
   const markerIdx = electronLine.indexOf('SMOKE_ELECTRON_OK');
@@ -297,6 +343,8 @@ async function runTests() {
   assert.equal(electronJson.domCheck.hasSetSettingsOpen, true, 'window.screenLens.setSettingsOpen missing');
   assert.equal(electronJson.domCheck.hasSearchFiles, true, 'window.screenLens.searchFiles missing');
   assert.equal(electronJson.domCheck.hasRevealFile, true, 'window.screenLens.revealFile missing');
+  assert.equal(electronJson.domCheck.hasLaunchApp, true, 'window.screenLens.launchApp missing');
+  assert.equal(electronJson.domCheck.hasHistoryControls, true, 'History modal controls missing');
   assert.equal(electronJson.domCheck.hasA11yControls, true, 'Accessibility controls missing');
   assert.equal(electronJson.allThumbsEmpty, true, 'desktopCapturer thumbnails must be empty');
   assert.equal(electronJson.hotkeyRegistered, true, 'Global hotkey must register');

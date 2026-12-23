@@ -19,7 +19,7 @@ ScreenLens is built around strict RAM-only live reading:
 
 ## Quick Start
 
-1. Download and run **`ScreenLens-Setup.exe`** from the GitHub Releases page (`v2.0.1`).
+1. Download and run **`ScreenLens-Setup.exe`** from the GitHub Releases page (`v2.1.0`).
 2. Launch ScreenLens, open **Settings**, and paste your Gemini API key (or copy `.env.example` to `.env` if running from source).
 3. Press `Ctrl+Shift+Space` from any app to show or hide ScreenLens, ask your question, and press `Enter`.
 
@@ -35,6 +35,8 @@ npm start
 - **Global Hotkey:** Default `Ctrl+Shift+Space` (configurable in Settings: `Ctrl+Shift+Space`, `Alt+Shift+Space`, `Ctrl+Alt+L`, `Ctrl+Shift+L`, or `F9`). Moves cleanly onto the monitor where your cursor is.
 - **System Tray:** Click the tray icon to toggle the overlay, or right-click for Show/Hide, Always on Top, Hide from Capture, Hide on Click Outside, Allow Local File Search, Settings, and Quit. Closing the window hides it to the tray so the hotkey stays active.
 - **Scoped Local File Search:** Metadata-only search across standard user folders (Desktop, Documents, Downloads, Pictures, Videos, Music, OneDrive). Never reads file contents, skips sensitive/dev directories (`.env`, `.git`, `node_modules`, etc.), and never sends screenshots with file-search queries.
+- **Conversation History (`Ctrl+H`):** Browse, search, reopen, or delete past text-only conversations stored locally (up to 30 sessions, zero screenshots or screen frames saved). Accessible from the clock button in the top bar or the system tray menu.
+- **Local App Launcher:** Ask ScreenLens to open an installed app (e.g., `"open Zen browser"`, `"launch Spotify"`, `"/open notepad"`). Resolves strictly against trusted Windows Start Menu/Desktop `.lnk` shortcuts and safe built-in Windows apps (`Notepad`, `Calculator`, `Paint`, `File Explorer`, `Windows Settings`, etc.) — zero shell execution, zero screenshots sent, and toggleable in **Settings** or the tray menu.
 - **Accessibility:** Settings include High contrast mode, Larger text, Reduce transparency, and Reduce motion toggles persisted locally.
 - **Settings:** Manage your API key (session or local `.env`), test connectivity, rebind the global hotkey, adjust privacy toggles, Image Detail (`medium` / `high` / `ultra_high`), Thinking Effort (`low` / `medium` / `high`), and system instruction.
 
@@ -44,4 +46,4 @@ npm start
 npm test
 ```
 
-Runs `test/smoke.mjs` (9 checks) to verify Markdown/XSS safety, key masking and `store: false` request construction, static zero-screenshot privacy audit, scoped metadata-only file search, packaging configuration (`compression: maximum`, `.env` exclusion, icon bundling), permission/crash-resilience guards and input edge cases, and an end-to-end headless Electron `--smoke-test` (confirming `isSecureContext`, preload bridge, zero console errors, empty-thumbnail `desktopCapturer`, WebGL2 effects, accessibility controls, and global hotkey registration).
+Runs `test/smoke.mjs` (10 checks) to verify Markdown/XSS safety, key masking and `store: false` request construction, static zero-screenshot privacy audit, scoped metadata-only file search, safe local app launcher allowlist & intent guards, packaging configuration (`compression: maximum`, `.env` exclusion, icon bundling), permission/crash-resilience guards and input edge cases, and an end-to-end headless Electron `--smoke-test` (confirming `isSecureContext`, preload bridge, zero console errors, empty-thumbnail `desktopCapturer`, WebGL2 effects, history & accessibility controls, and global hotkey registration).

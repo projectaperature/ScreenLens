@@ -2,6 +2,9 @@ import { renderMarkdownToFragment } from './markdown.js';
 import { createGenieRenderer, createPrismRenderer } from './gl-effects.js';
 
 const STORAGE_KEY = 'screenlens.ui.prefs.v3';
+const HISTORY_STORAGE_KEY = 'screenlens.sessions.v1';
+const MAX_HISTORY_SESSIONS = 30;
+const MAX_SESSION_MESSAGES = 40;
 const MAX_FULL_EDGE = 2560;
 const GENIE_OPEN_MS = 380;
 const GENIE_CLOSE_MS = 260;
@@ -25,6 +28,7 @@ const el = {
   crownSpecular: document.getElementById('crown-specular'),
 
   newChatBtn: document.getElementById('new-chat-btn'),
+  historyBtn: document.getElementById('history-btn'),
   settingsBtn: document.getElementById('settings-btn'),
   keyAlertDot: document.getElementById('key-alert-dot'),
   hideBtn: document.getElementById('hide-btn'),
@@ -38,6 +42,14 @@ const el = {
   liveDot: document.getElementById('live-dot'),
   questionInput: document.getElementById('question-input'),
   sendBtn: document.getElementById('send-btn'),
+
+  historyDialog: document.getElementById('history-dialog'),
+  historyCloseBtn: document.getElementById('history-close-btn'),
+  historyDoneBtn: document.getElementById('history-done-btn'),
+  historySearchInput: document.getElementById('history-search-input'),
+  historyList: document.getElementById('history-list'),
+  historyClearBtn: document.getElementById('history-clear-btn'),
+  historyNewBtn: document.getElementById('history-new-btn'),
 
   settingsDialog: document.getElementById('settings-dialog'),
   settingsCloseBtn: document.getElementById('settings-close-btn'),
@@ -70,6 +82,7 @@ const el = {
   alwaysOnTopCheckbox: document.getElementById('always-on-top-checkbox'),
   hideOnBlurCheckbox: document.getElementById('hide-on-blur-checkbox'),
   allowFileSearchCheckbox: document.getElementById('allow-file-search-checkbox'),
+  allowAppLaunchCheckbox: document.getElementById('allow-app-launch-checkbox'),
   readAloudCheckbox: document.getElementById('read-aloud-checkbox'),
 
   systemPromptInput: document.getElementById('system-prompt-input'),
@@ -92,6 +105,7 @@ const state = {
     stopStreamOnHide: true,
     hideOnBlur: true,
     allowFileSearch: true,
+    allowAppLaunch: true,
   },
 
   stream: null,
@@ -99,7 +113,8 @@ const state = {
   expanded: false,
   visualState: 'idle',
 
-  // Strictly text-only conversation history kept in RAM (zero images, zero persistence)
+  // Strictly text-only conversation history (zero images, zero screen frames)
+  activeSessionId: null,
   conversationHistory: [],
   turnCount: 0,
   isStreaming: false,
@@ -341,6 +356,9 @@ function playGenieClose() {
   }
   if (el.settingsDialog.open) {
     el.settingsDialog.close();
+  }
+  if (el.historyDialog.open) {
+    el.historyDialog.close();
   }
   if (genieRaf) {
     cancelAnimationFrame(genieRaf);
@@ -591,8 +609,238 @@ function setExpanded(expanded) {
   el.newChatBtn.hidden = !state.expanded && state.turnCount === 0;
 }
 
+function isAnyDialogOpen() {
+  return Boolean(el.settingsDialog.open || el.historyDialog.open);
+}
+
+// ---------------------------------------------------------------------------
+// Text-Only Local Conversation History (zero images, zero screen frames)
+// ---------------------------------------------------------------------------
+function loadHistorySessions() {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages))
+      .map((s) => ({
+        id: s.id,
+        title: typeof s.title === 'string' && s.title.trim() ? s.title.trim().slice(0, 80) : 'Conversation',
+        updatedAt: Number.isFinite(s.updatedAt) ? s.updatedAt : Date.now(),
+        messages: s.messages
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string' && m.text.trim())
+          .slice(-MAX_SESSION_MESSAGES)
+          .map((m) => ({ role: m.role, text: m.text })),
+      }))
+      .filter((s) => s.messages.length > 0)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_HISTORY_SESSIONS);
+  } catch {
+    return [];
+  }
+}
+
+function saveHistorySessions(sessions) {
+  try {
+    const clean = (Array.isArray(sessions) ? sessions : [])
+      .filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages) && s.messages.length > 0)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_HISTORY_SESSIONS)
+      .map((s) => ({
+        id: s.id,
+        title: String(s.title || 'Conversation').slice(0, 80),
+        updatedAt: Number.isFinite(s.updatedAt) ? s.updatedAt : Date.now(),
+        messages: s.messages
+          .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string')
+          .slice(-MAX_SESSION_MESSAGES)
+          .map((m) => ({ role: m.role, text: m.text })),
+      }));
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota or write errors
+  }
+}
+
+function upsertCurrentSession() {
+  if (!state.conversationHistory.length) return;
+  const firstUser = state.conversationHistory.find((m) => m.role === 'user')?.text || 'Conversation';
+  const title = firstUser.replace(/\s+/g, ' ').trim().slice(0, 64) || 'Conversation';
+  if (!state.activeSessionId) {
+    state.activeSessionId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  const sessions = loadHistorySessions().filter((s) => s.id !== state.activeSessionId);
+  sessions.unshift({
+    id: state.activeSessionId,
+    title,
+    updatedAt: Date.now(),
+    messages: state.conversationHistory.slice(-MAX_SESSION_MESSAGES).map((m) => ({
+      role: m.role,
+      text: m.text,
+    })),
+  });
+  saveHistorySessions(sessions);
+}
+
+function formatRelativeTime(timestamp) {
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (diffSec < 60) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
+  try {
+    return new Date(timestamp).toLocaleDateString();
+  } catch {
+    return 'Earlier';
+  }
+}
+
+function attachCopyHandler(btn, text) {
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = 'Copied';
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+    } catch {
+      btn.textContent = 'Failed';
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1400);
+    }
+  });
+}
+
+function loadHistorySession(session) {
+  if (!session || !Array.isArray(session.messages) || session.messages.length === 0) return;
+  if (state.activeRequestId) {
+    api.askAbort(state.activeRequestId);
+    state.activeRequestId = null;
+  }
+  state.activeStreamHandler = null;
+  state.markCurrentStopped = null;
+  state.isSpeaking = false;
+  globalThis.speechSynthesis?.cancel();
+
+  state.activeSessionId = session.id;
+  state.conversationHistory = session.messages
+    .slice(-MAX_SESSION_MESSAGES)
+    .map((m) => ({ role: m.role, text: m.text }));
+  state.turnCount = state.conversationHistory.filter((m) => m.role === 'user').length;
+
+  el.messages.replaceChildren();
+  for (const m of state.conversationHistory) {
+    if (m.role === 'user') {
+      appendUserMessage(m.text);
+    } else {
+      const msg = createAssistantMessage();
+      msg.body.replaceChildren(renderMarkdownToFragment(m.text));
+      attachCopyHandler(msg.copyBtn, m.text);
+      msg.footer.hidden = false;
+    }
+  }
+  setExpanded(true);
+  setStreamingUi(false);
+  el.newChatBtn.hidden = false;
+  scrollToBottom();
+  if (el.historyDialog.open) el.historyDialog.close();
+  el.questionInput.focus();
+}
+
+function deleteHistorySession(sessionId) {
+  const sessions = loadHistorySessions().filter((s) => s.id !== sessionId);
+  saveHistorySessions(sessions);
+  if (state.activeSessionId === sessionId) {
+    state.activeSessionId = null;
+  }
+  renderHistoryList(el.historySearchInput.value);
+}
+
+function clearAllHistory() {
+  saveHistorySessions([]);
+  state.activeSessionId = null;
+  renderHistoryList('');
+  el.historySearchInput.value = '';
+}
+
+function renderHistoryList(query = '') {
+  const needle = String(query || '').trim().toLowerCase();
+  const all = loadHistorySessions();
+  const filtered = needle
+    ? all.filter((s) =>
+        s.title.toLowerCase().includes(needle) ||
+        s.messages.some((m) => m.text.toLowerCase().includes(needle))
+      )
+    : all;
+
+  el.historyList.replaceChildren();
+  el.historyClearBtn.disabled = all.length === 0;
+
+  if (filtered.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'history-empty';
+    empty.textContent = all.length === 0
+      ? 'No saved conversations yet.'
+      : 'No conversations match your search.';
+    el.historyList.appendChild(empty);
+    return;
+  }
+
+  for (const session of filtered) {
+    const item = document.createElement('div');
+    item.className = `history-item${session.id === state.activeSessionId ? ' is-active' : ''}`;
+    item.setAttribute('role', 'listitem');
+
+    const mainBtn = document.createElement('button');
+    mainBtn.type = 'button';
+    mainBtn.className = 'history-item-main';
+    mainBtn.addEventListener('click', () => loadHistorySession(session));
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'history-item-title';
+    titleEl.textContent = session.title;
+
+    const metaEl = document.createElement('span');
+    metaEl.className = 'history-item-meta';
+    const turnCount = session.messages.filter((m) => m.role === 'user').length;
+    metaEl.textContent = `${turnCount} ${turnCount === 1 ? 'prompt' : 'prompts'} · ${formatRelativeTime(session.updatedAt)}`;
+    if (session.id === state.activeSessionId) {
+      const pill = document.createElement('span');
+      pill.className = 'history-active-pill';
+      pill.textContent = 'Current';
+      metaEl.appendChild(pill);
+    }
+
+    mainBtn.appendChild(titleEl);
+    mainBtn.appendChild(metaEl);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'history-delete-btn';
+    delBtn.title = 'Delete conversation';
+    delBtn.setAttribute('aria-label', `Delete ${session.title}`);
+    delBtn.textContent = '×';
+    delBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteHistorySession(session.id);
+    });
+
+    item.appendChild(mainBtn);
+    item.appendChild(delBtn);
+    el.historyList.appendChild(item);
+  }
+}
+
+function openHistoryModal() {
+  if (el.settingsDialog.open) el.settingsDialog.close();
+  el.historySearchInput.value = '';
+  renderHistoryList('');
+  api.setSettingsOpen?.(true);
+  updateIgnoreMouse(false);
+  el.historyDialog.showModal();
+  el.historySearchInput.focus();
+}
+
 function updateIgnoreMouse(ignore) {
-  const target = el.settingsDialog.open ? false : Boolean(ignore);
+  const target = isAnyDialogOpen() ? false : Boolean(ignore);
   if (target === lastIgnoreMouse) return;
   lastIgnoreMouse = target;
   api.setIgnoreMouse?.(target);
@@ -641,6 +889,7 @@ function updateWindowPrefsUi() {
   el.alwaysOnTopCheckbox.checked = Boolean(state.windowPrefs.alwaysOnTop);
   el.hideOnBlurCheckbox.checked = Boolean(state.windowPrefs.hideOnBlur);
   el.allowFileSearchCheckbox.checked = Boolean(state.windowPrefs.allowFileSearch);
+  el.allowAppLaunchCheckbox.checked = Boolean(state.windowPrefs.allowAppLaunch);
   el.contentProtectionCheckbox.checked = Boolean(state.windowPrefs.contentProtection);
   el.stopOnHideCheckbox.checked = Boolean(state.windowPrefs.stopStreamOnHide);
   el.hotkeySelect.value = state.windowPrefs.hotkey;
@@ -875,6 +1124,7 @@ function resetChat() {
   state.markCurrentStopped = null;
   state.isSpeaking = false;
   globalThis.speechSynthesis?.cancel();
+  state.activeSessionId = null;
   state.conversationHistory = [];
   state.turnCount = 0;
   el.messages.replaceChildren();
@@ -889,6 +1139,7 @@ function syncTextareaHeight() {
 }
 
 function openSettingsModal() {
+  if (el.historyDialog.open) el.historyDialog.close();
   setFeedback(el.settingsFeedback, '');
   setFeedback(el.hotkeyFeedback, '');
   api.setSettingsOpen?.(true);
@@ -902,6 +1153,78 @@ async function submitQuestion() {
   const question = el.questionInput.value.trim();
   if (!question) return;
   clearTyping();
+
+  // Check local app launch intent first — executes locally with ZERO screenshot & NO API key required
+  if (api.launchApp) {
+    let appRes = null;
+    try {
+      appRes = await api.launchApp(question);
+    } catch {
+      appRes = null;
+    }
+
+    if (appRes?.matchedIntent) {
+      hideNotice();
+      el.questionInput.value = '';
+      syncTextareaHeight();
+      appendUserMessage(question);
+      const msg = createAssistantMessage();
+
+      let replyMd = '';
+      let extraButtons = [];
+
+      if (appRes.disabled) {
+        replyMd = 'Opening local apps is currently disabled. Enable **Allow opening local apps** in **Settings** (or the tray menu) to use this command.';
+      } else if (appRes.launched && appRes.app) {
+        replyMd = `Opened **${appRes.app.name}** *(local app · zero screenshot sent)*.`;
+      } else if (appRes.error) {
+        replyMd = `Could not open **${appRes.target}**: ${appRes.error}`;
+      } else if (Array.isArray(appRes.candidates) && appRes.candidates.length > 0) {
+        replyMd = `Found multiple matching apps for **${appRes.target}**. Pick one to open:`;
+        extraButtons = appRes.candidates;
+      } else {
+        replyMd = `No installed app matching **${appRes.target}** was found in Start Menu, Desktop, or Windows built-ins.`;
+      }
+
+      msg.body.replaceChildren(renderMarkdownToFragment(replyMd));
+      attachCopyHandler(msg.copyBtn, replyMd);
+
+      for (const candidate of extraButtons) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'msg-file-btn';
+        btn.title = candidate.targetPath;
+        btn.textContent = `Open ${candidate.name}`;
+        btn.addEventListener('click', async () => {
+          const openRes = await api.openAppTarget?.(candidate);
+          if (openRes?.ok) {
+            btn.textContent = `Opened ${candidate.name}`;
+            btn.disabled = true;
+          } else {
+            showNotice(openRes?.error || `Could not open ${candidate.name}.`);
+          }
+        });
+        msg.footer.insertBefore(btn, msg.copyBtn);
+      }
+
+      msg.footer.hidden = false;
+      state.conversationHistory.push({ role: 'user', text: question });
+      state.conversationHistory.push({ role: 'assistant', text: replyMd });
+      if (state.conversationHistory.length > MAX_SESSION_MESSAGES) {
+        state.conversationHistory = state.conversationHistory.slice(-MAX_SESSION_MESSAGES);
+      }
+      while (el.messages.children.length > MAX_SESSION_MESSAGES) {
+        el.messages.firstElementChild?.remove();
+      }
+      state.turnCount += 1;
+      el.newChatBtn.hidden = false;
+      upsertCurrentSession();
+      triggerResponsePulse(replyMd);
+      speakText(replyMd);
+      scrollToBottom();
+      return;
+    }
+  }
 
   if (!state.apiConfigured) {
     openSettingsModal();
@@ -1033,24 +1356,16 @@ async function submitQuestion() {
           msg.body.replaceChildren(renderMarkdownToFragment(fullText));
           state.conversationHistory.push({ role: 'user', text: question });
           state.conversationHistory.push({ role: 'assistant', text: fullText });
-          if (state.conversationHistory.length > 24) {
-            state.conversationHistory = state.conversationHistory.slice(-24);
+          if (state.conversationHistory.length > MAX_SESSION_MESSAGES) {
+            state.conversationHistory = state.conversationHistory.slice(-MAX_SESSION_MESSAGES);
           }
-          while (el.messages.children.length > 40) {
+          while (el.messages.children.length > MAX_SESSION_MESSAGES) {
             el.messages.firstElementChild?.remove();
           }
           state.turnCount += 1;
           el.newChatBtn.hidden = false;
-          msg.copyBtn.addEventListener('click', async () => {
-            try {
-              await navigator.clipboard.writeText(fullText);
-              msg.copyBtn.textContent = 'Copied';
-              setTimeout(() => { msg.copyBtn.textContent = 'Copy'; }, 1400);
-            } catch {
-              msg.copyBtn.textContent = 'Failed';
-              setTimeout(() => { msg.copyBtn.textContent = 'Copy'; }, 1400);
-            }
-          });
+          upsertCurrentSession();
+          attachCopyHandler(msg.copyBtn, fullText);
           if (revealMatches.length > 0 && api.revealFile) {
             for (const match of revealMatches) {
               const btn = document.createElement('button');
@@ -1182,7 +1497,7 @@ function bindEvents() {
     if (mouseRaf) return;
     mouseRaf = requestAnimationFrame(() => {
       mouseRaf = null;
-      if (el.settingsDialog.open) {
+      if (isAnyDialogOpen()) {
         updateIgnoreMouse(false);
         return;
       }
@@ -1198,7 +1513,7 @@ function bindEvents() {
   }, { passive: true });
 
   document.addEventListener('pointerdown', (e) => {
-    if (el.settingsDialog.open || !state.windowPrefs.hideOnBlur) return;
+    if (isAnyDialogOpen() || !state.windowPrefs.hideOnBlur) return;
     const target = e.target;
     if (target instanceof Element && !target.closest('.glass-island')) {
       api.hideWindow();
@@ -1206,6 +1521,7 @@ function bindEvents() {
   });
 
   el.newChatBtn.addEventListener('click', resetChat);
+  el.historyBtn.addEventListener('click', openHistoryModal);
   el.settingsBtn.addEventListener('click', openSettingsModal);
   el.hideBtn.addEventListener('click', () => api.hideWindow());
   el.noticeClose.addEventListener('click', hideNotice);
@@ -1235,7 +1551,7 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (el.settingsDialog.open) return;
+    if (isAnyDialogOpen()) return;
     if (e.key === 'Escape') {
       api.hideWindow();
     } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
@@ -1243,15 +1559,36 @@ function bindEvents() {
       if (k === 'n' || k === 'l') {
         e.preventDefault();
         resetChat();
+      } else if (k === 'h') {
+        e.preventDefault();
+        openHistoryModal();
       }
     }
+  });
+
+  el.historyDialog.addEventListener('click', (e) => {
+    if (e.target === el.historyDialog) el.historyDialog.close();
+  });
+  el.historyDialog.addEventListener('close', () => {
+    if (!isAnyDialogOpen()) api.setSettingsOpen?.(false);
+    updateIgnoreMouse(false);
+  });
+  el.historyCloseBtn.addEventListener('click', () => el.historyDialog.close());
+  el.historyDoneBtn.addEventListener('click', () => el.historyDialog.close());
+  el.historySearchInput.addEventListener('input', () => {
+    renderHistoryList(el.historySearchInput.value);
+  });
+  el.historyClearBtn.addEventListener('click', clearAllHistory);
+  el.historyNewBtn.addEventListener('click', () => {
+    el.historyDialog.close();
+    resetChat();
   });
 
   el.settingsDialog.addEventListener('click', (e) => {
     if (e.target === el.settingsDialog) el.settingsDialog.close();
   });
   el.settingsDialog.addEventListener('close', () => {
-    api.setSettingsOpen?.(false);
+    if (!isAnyDialogOpen()) api.setSettingsOpen?.(false);
     updateIgnoreMouse(false);
   });
   el.settingsCloseBtn.addEventListener('click', () => el.settingsDialog.close());
@@ -1334,6 +1671,9 @@ function bindEvents() {
   el.allowFileSearchCheckbox.addEventListener('change', () => {
     updateWindowPref({ allowFileSearch: el.allowFileSearchCheckbox.checked });
   });
+  el.allowAppLaunchCheckbox.addEventListener('change', () => {
+    updateWindowPref({ allowAppLaunch: el.allowAppLaunchCheckbox.checked });
+  });
   el.readAloudCheckbox.addEventListener('change', () => {
     state.uiPrefs.readAloud = el.readAloudCheckbox.checked;
     if (!state.uiPrefs.readAloud) {
@@ -1373,6 +1713,7 @@ function bindEvents() {
   });
 
   api.onOpenSettings(openSettingsModal);
+  api.onOpenHistory?.(openHistoryModal);
 
   window.addEventListener('beforeunload', () => {
     clearTyping();

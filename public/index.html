@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>ScreenLens</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Hidden offscreen live stream element strictly for RAM-only frame sampling on submit -->
+  <video id="live-video" autoplay playsinline muted hidden></video>
+
+  <div class="overlay-stage" id="overlay-stage">
+    <div class="bezel-glow" id="bezel-glow" data-state="idle" aria-hidden="true"></div>
+
+    <div class="genie-stage" id="genie-stage" aria-hidden="true">
+      <canvas id="genie-canvas" class="genie-canvas"></canvas>
+    </div>
+
+    <!-- Connected top-bezel dome wrapper with concave corner fillets -->
+    <div class="glass-wrap is-hidden" id="glass-wrap" data-expanded="false" data-state="idle">
+      <svg class="fillet fillet-left" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+        <path d="M0 0 H14 V14 A14 14 0 0 0 0 0 Z" fill="rgba(0, 0, 0, 0.94)"/>
+      </svg>
+
+      <section
+        class="glass-island"
+        id="glass-island"
+        data-expanded="false"
+        data-state="idle"
+        aria-label="ScreenLens"
+      >
+        <!-- Obsidian glass crown + curved optical dispersion band -->
+        <div class="glass-crown">
+          <div class="liquid-prism" id="liquid-prism" aria-hidden="true">
+            <canvas id="prism-canvas" class="prism-canvas"></canvas>
+          </div>
+          <div class="crown-specular" id="crown-specular" aria-hidden="true"></div>
+
+          <div class="ghost-controls">
+            <button id="new-chat-btn" type="button" class="ghost-btn" title="New conversation" aria-label="New conversation" hidden>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+            </button>
+
+            <button id="settings-btn" type="button" class="ghost-btn" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-controls="settings-dialog">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0A1.65 1.65 0 0 0 9 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0A1.65 1.65 0 0 0 20.91 11H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+              <span class="key-alert-dot" id="key-alert-dot" aria-hidden="true"></span>
+            </button>
+
+            <button id="hide-btn" type="button" class="ghost-btn" title="Hide (Esc)" aria-label="Hide overlay">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Smoothly expandable response body -->
+        <div class="island-body" id="island-body">
+          <div class="island-body-inner">
+            <main class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions text"></main>
+          </div>
+        </div>
+
+        <!-- Transient inline notice (only on errors/warnings) -->
+        <div class="notice-banner" id="notice-banner" hidden role="status">
+          <span id="notice-text"></span>
+          <button type="button" class="notice-close" id="notice-close" aria-label="Dismiss">×</button>
+        </div>
+
+        <!-- Minimal floating glass input -->
+        <form class="composer" id="composer-form">
+          <span class="live-dot" id="live-dot" aria-hidden="true" title="Standby"></span>
+          <label class="sr-only" for="question-input">Ask about your screen</label>
+          <textarea
+            id="question-input"
+            rows="1"
+            placeholder="Ask screen…"
+          ></textarea>
+          <button id="send-btn" type="submit" class="send-circle" aria-label="Send question" title="Send (Enter)">
+            <svg class="icon-send" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="19" x2="12" y2="5"/>
+              <polyline points="5 12 12 5 19 12"/>
+            </svg>
+            <svg class="icon-stop" viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="3"/>
+            </svg>
+          </button>
+        </form>
+      </section>
+
+      <svg class="fillet fillet-right" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+        <path d="M14 0 H0 V14 A14 14 0 0 1 14 0 Z" fill="rgba(0, 0, 0, 0.94)"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Settings Dialog (holds all model, source, hotkey, key & privacy controls) -->
+  <dialog id="settings-dialog" class="modal" closedby="any" aria-labelledby="settings-title">
+    <div class="modal-surface">
+      <div class="modal-header">
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" class="icon-btn sm" id="settings-close-btn" aria-label="Close settings">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="api-key-input">Gemini API Key</label>
+            <button type="button" class="text-btn" id="open-aistudio-btn">Get key in AI Studio ↗</button>
+          </div>
+          <div class="key-input-row">
+            <input id="api-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Gemini API key (e.g. AIza…)">
+            <button type="button" class="btn" id="toggle-key-visibility">Show</button>
+          </div>
+          <div class="key-meta-row">
+            <label class="checkbox-label">
+              <input id="persist-env-checkbox" type="checkbox" checked>
+              <span>Save to local <code>.env</code></span>
+            </label>
+            <span class="key-current-hint" id="key-current-hint"></span>
+          </div>
+          <div class="key-actions-row">
+            <button type="button" class="btn btn-accent" id="save-key-btn">Save Key</button>
+            <button type="button" class="btn" id="test-key-btn">Test Connection</button>
+            <button type="button" class="btn btn-ghost" id="clear-key-btn">Clear Key</button>
+          </div>
+          <p class="settings-feedback" id="settings-feedback" role="status" hidden></p>
+        </div>
+
+        <hr class="modal-divider">
+
+        <div class="field-group">
+          <label for="hotkey-select">Global Hotkey</label>
+          <select id="hotkey-select" class="control-select full"></select>
+          <p class="settings-feedback" id="hotkey-feedback" role="status" hidden></p>
+        </div>
+
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="source-select">Live Screen Source</label>
+            <button type="button" class="text-btn" id="refresh-sources-btn">Refresh</button>
+          </div>
+          <select id="source-select" class="control-select full">
+            <option value="auto">Active Display (Auto)</option>
+          </select>
+        </div>
+
+        <div class="field-group">
+          <label for="model-select">Gemini Model</label>
+          <select id="model-select" class="control-select full">
+            <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
+            <option value="gemini-4-neon">Gemini 4 Neon</option>
+            <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
+          </select>
+        </div>
+
+        <div class="field-row-2">
+          <div class="field-group">
+            <label for="resolution-select">Image Detail</label>
+            <select id="resolution-select" class="control-select full">
+              <option value="medium">Medium</option>
+              <option value="high" selected>High</option>
+              <option value="ultra_high">Ultra High</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="thinking-select">Thinking Effort</label>
+            <select id="thinking-select" class="control-select full">
+              <option value="low" selected>Low (fastest)</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+        </div>
+
+        <hr class="modal-divider">
+
+        <div class="field-group">
+          <span class="section-label">Accessibility</span>
+          <label class="checkbox-label">
+            <input id="high-contrast-checkbox" type="checkbox">
+            <span>High contrast mode</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="large-text-checkbox" type="checkbox">
+            <span>Larger text</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="reduce-transparency-checkbox" type="checkbox">
+            <span>Reduce transparency (solid background)</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="reduce-motion-checkbox" type="checkbox">
+            <span>Reduce motion (disable animations)</span>
+          </label>
+        </div>
+
+        <hr class="modal-divider">
+
+        <div class="field-group">
+          <span class="section-label">Privacy &amp; Behavior</span>
+          <label class="checkbox-label">
+            <input id="read-live-checkbox" type="checkbox" checked>
+            <span>Read live screen automatically when sending</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="content-protection-checkbox" type="checkbox" checked>
+            <span>Hide overlay from live screen read (<code>setContentProtection</code>)</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="stop-on-hide-checkbox" type="checkbox" checked>
+            <span>Stop live video stream whenever overlay is hidden</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="always-on-top-checkbox" type="checkbox" checked>
+            <span>Keep overlay always on top</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="hide-on-blur-checkbox" type="checkbox" checked>
+            <span>Hide when clicking outside</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="allow-file-search-checkbox" type="checkbox" checked>
+            <span>Allow local file search (no screenshot sent)</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="read-aloud-checkbox" type="checkbox">
+            <span>Read answers aloud</span>
+          </label>
+        </div>
+
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="system-prompt-input">System Instruction</label>
+            <button type="button" class="text-btn" id="reset-prompt-btn">Reset Default</button>
+          </div>
+          <textarea id="system-prompt-input" rows="3" spellcheck="true"></textarea>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-footnote">Zero-storage: <code>store: false</code> · RAM-only · No screenshots saved.</span>
+        <button type="button" class="btn" id="settings-done-btn">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

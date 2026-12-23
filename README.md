@@ -19,7 +19,7 @@ ScreenLens is built around strict RAM-only live reading:
 
 ## Quick Start
 
-1. Download and run **`ScreenLens-Setup.exe`** from the GitHub Releases page (`v2.0.0`).
+1. Download and run **`ScreenLens-Setup.exe`** from the GitHub Releases page (`v2.0.1`).
 2. Launch ScreenLens, open **Settings**, and paste your Gemini API key (or copy `.env.example` to `.env` if running from source).
 3. Press `Ctrl+Shift+Space` from any app to show or hide ScreenLens, ask your question, and press Enter.
 

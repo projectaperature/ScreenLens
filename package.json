@@ -1,6 +1,6 @@
 {
   "name": "screen-lens",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Native Electron desktop overlay with global hotkey and RAM-only live screen reading powered by the Gemini Interactions API.",
   "main": "electron/main.mjs",
   "type": "module",

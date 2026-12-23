@@ -498,6 +498,28 @@ async function listSourcesMetadataOnly() {
     }));
 }
 
+function setupPermissionHandlers() {
+  const isAllowedOrigin = (origin) =>
+    typeof origin === 'string' && origin.startsWith('app://screenlens');
+  const isAllowedPermission = (permission) =>
+    permission === 'media' || permission === 'display-capture';
+
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => {
+    return isAllowedOrigin(requestingOrigin) && isAllowedPermission(permission);
+  });
+
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    let url = '';
+    try {
+      url = webContents?.getURL() || '';
+    } catch {
+      url = '';
+    }
+    const allowed = url.startsWith('app://screenlens/') && isAllowedPermission(permission);
+    callback(allowed);
+  });
+}
+
 function setupDisplayMediaHandler() {
   session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
     try {
@@ -585,6 +607,35 @@ function createMainWindow() {
       // Ignore invalid URLs
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (isQuitting || isSmokeTest || details?.reason === 'clean-exit') return;
+    console.error(`[ScreenLens] Renderer exited (${details?.reason || 'unknown'}); recreating overlay.`);
+    for (const req of activeRequests.values()) {
+      req.aborted = true;
+    }
+    activeRequests.clear();
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    isClosingAnim = false;
+    isSettingsOpen = false;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.destroy();
+    }
+    mainWindow = null;
+    createMainWindow();
+  });
+
+  mainWindow.on('unresponsive', () => {
+    if (isSmokeTest || isQuitting) return;
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    isClosingAnim = false;
   });
 
   mainWindow.on('close', (event) => {
@@ -957,6 +1008,12 @@ if (!gotLock) {
     showOverlay();
   });
 
+  process.on('unhandledRejection', (err) => {
+    if (!isSmokeTest) {
+      console.error('[ScreenLens] Unhandled rejection:', err?.message || err);
+    }
+  });
+
   app.on('will-quit', () => {
     for (const req of activeRequests.values()) {
       req.aborted = true;
@@ -977,6 +1034,7 @@ if (!gotLock) {
     loadPrefs();
     initializeApiKey(ENV_FILE);
     setupAppProtocol();
+    setupPermissionHandlers();
     setupDisplayMediaHandler();
     registerIpcHandlers();
     createMainWindow();

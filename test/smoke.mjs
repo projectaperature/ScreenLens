@@ -250,7 +250,33 @@ async function runTests() {
   }
   pass('Scoped metadata-only file search, reveal allowlist, and zero-screenshot enforcement');
 
-  // 8. Real Electron headless smoke test (top-center liquid glass + zero-storage checks)
+  // 8. Packaging config, permission/crash resilience, and input edge cases
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.build?.compression, 'maximum', 'build.compression must be maximum');
+  assert.equal(pkg.build?.win?.signExecutable, false, 'build.win.signExecutable must be false to keep embedded icon');
+  assert.ok(Array.isArray(pkg.build?.files) && pkg.build.files.includes('!.env'), 'build.files must exclude .env');
+  assert.ok(pkg.build.files.includes('build/icon.png'), 'build.files must include build/icon.png');
+  assert.ok(fs.existsSync(path.join(ROOT, 'build', 'icon.png')), 'build/icon.png must exist');
+  assert.equal(pkg.build?.nsis?.artifactName, 'ScreenLens-Setup.exe', 'NSIS artifact name must be ScreenLens-Setup.exe');
+
+  assert.ok(mainSrc.includes('setPermissionRequestHandler'), 'main.mjs must restrict permission requests');
+  assert.ok(mainSrc.includes('setPermissionCheckHandler'), 'main.mjs must restrict permission checks');
+  assert.ok(mainSrc.includes('render-process-gone'), 'main.mjs must handle renderer crashes');
+  assert.ok(mainSrc.includes('unhandledRejection'), 'main.mjs must guard against unhandled rejections');
+
+  assert.equal(isAllowedRevealPath('..\\..\\.env'), false, 'Relative traversal path must be rejected');
+  assert.equal(isAllowedRevealPath(''), false, 'Empty reveal path must be rejected');
+  assert.equal(detectFileSearchIntent('').isFileSearch, false, 'Empty prompt must not trigger file search');
+  assert.equal(detectFileSearchIntent('   ').isFileSearch, false, 'Whitespace prompt must not trigger file search');
+  assert.throws(() => buildInteractionRequest({ question: '   ' }), 'Whitespace question must throw');
+  assert.throws(() => buildInteractionRequest({ question: 'x'.repeat(20001) }), 'Overlong question must throw');
+  assert.throws(
+    () => buildInteractionRequest({ question: 'hi', frame: { data: '', mimeType: 'image/png' } }),
+    'Empty frame data must throw'
+  );
+  pass('Packaging config, permission/crash resilience, and input edge cases');
+
+  // 9. Real Electron headless smoke test (top-center liquid glass + zero-storage checks)
   const electronLine = await runElectronSmoke();
   console.log(`  ${electronLine}`);
   const markerIdx = electronLine.indexOf('SMOKE_ELECTRON_OK');

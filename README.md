@@ -9,19 +9,19 @@ A native Windows floating overlay powered by Electron and the Gemini Interaction
 
 ScreenLens is built around strict RAM-only live reading:
 
-- No screenshot files written anywhere: Zero fs.writeFile, temp files, downloads, exports, or clipboard writes for screen frames.
-- No thumbnails when listing sources: desktopCapturer.getSources is always called with thumbnailSize: { width: 0, height: 0 }.
-- No background or unprompted capture: Frames are never sampled at startup, on a timer, or just by opening the hotkey overlay. A single transient frame is read from the live <video> stream into an ephemeral <canvas> only when you submit a question with Read live screen on send enabled. The canvas is wiped immediately (width = 0; height = 0), and all frame references are discarded right after the request begins.
-- No saved images in UI or storage: Chat history stores text-only provenance badges (e.g., Live read · Active Display · RAM-only) — no image previews, no localStorage/IndexedDB frames, and no Freeze/Upload/Paste/Save controls.
-- Stateless API requests: Every ai.interactions.create(...) call enforces store: false and never uses previous_interaction_id. Multi-turn memory sends only text-only prior turns. Note that transient screen frames are still transmitted over HTTPS to Google's Gemini API for inference, and server-side handling is governed by Google's Gemini API Terms of Service and data policy for your API key tier.
-- Restricted permissions & crash recovery: Electron session permission handlers allow only media/display-capture from the app://screenlens origin, with renderer crash recovery and unhandled rejection guards.
-- Excluded from its own capture: win.setContentProtection(true) is enabled by default on Windows so the overlay does not capture itself, and live video tracks stop automatically when the overlay is hidden.
+- **No screenshot files written anywhere:** Zero `fs.writeFile`, temp files, downloads, exports, or clipboard writes for screen frames.
+- **No thumbnails when listing sources:** `desktopCapturer.getSources` is always called with `thumbnailSize: { width: 0, height: 0 }`.
+- **No background or unprompted capture:** Frames are never sampled at startup, on a timer, or just by opening the hotkey overlay. A single transient frame is read from the live `<video>` stream into an ephemeral `<canvas>` only when you submit a question with **Read live screen on send** enabled. The canvas is wiped immediately (`width = 0; height = 0`), and all frame references are discarded right after the request begins.
+- **No saved images in UI or storage:** Chat history stores text-only provenance badges (e.g., *Live read · Active Display · RAM-only*) — no image previews, no `localStorage`/`IndexedDB` frames, and no Freeze/Upload/Paste/Save controls.
+- **Stateless API requests:** Every `ai.interactions.create(...)` call enforces `store: false` and never uses `previous_interaction_id`. Multi-turn memory sends only text-only prior turns. Note that transient screen frames are still transmitted over HTTPS to Google's Gemini API for inference, and server-side handling is governed by Google's Gemini API Terms of Service and data policy for your API key tier.
+- **Restricted permissions & crash recovery:** Electron session permission handlers allow only `media`/`display-capture` from the `app://screenlens` origin, with renderer crash recovery and unhandled rejection guards.
+- **Excluded from its own capture:** `win.setContentProtection(true)` is enabled by default on Windows so the overlay does not capture itself, and live video tracks stop automatically when the overlay is hidden.
 
 ## Quick Start
 
 1. Download and run **`ScreenLens-Setup.exe`** from the GitHub Releases page (`v2.0.1`).
 2. Launch ScreenLens, open **Settings**, and paste your Gemini API key (or copy `.env.example` to `.env` if running from source).
-3. Press `Ctrl+Shift+Space` from any app to show or hide ScreenLens, ask your question, and press Enter.
+3. Press `Ctrl+Shift+Space` from any app to show or hide ScreenLens, ask your question, and press `Enter`.
 
 ### Run from Source
 
@@ -32,11 +32,11 @@ npm start
 
 ## Controls & Features
 
-- Global Hotkey: Default `Ctrl+Shift+Space` (configurable in Settings: `Ctrl+Shift+Space`, `Alt+Shift+Space`, `Ctrl+Alt+L`, `Ctrl+Shift+L`, or `F9`). Moves cleanly onto the monitor where your cursor is.
-- System Tray: Click the tray icon to toggle the overlay, or right-click for Show/Hide, Always on Top, Hide from Capture, Hide on Click Outside, Allow Local File Search, Settings, and Quit. Closing the window hides it to the tray so the hotkey stays active.
-- Scoped Local File Search: Metadata-only search across standard user folders (Desktop, Documents, Downloads, Pictures, Videos, Music, OneDrive). Never reads file contents, skips sensitive/dev directories (`.env`, `.git`, `node_modules`, etc.), and never sends screenshots with file-search queries.
-- Accessibility: Settings include High contrast mode, Larger text, Reduce transparency, and Reduce motion toggles persisted locally.
-- Settings: Manage your API key (session or local `.env`), test connectivity, rebind the global hotkey, adjust privacy toggles, Image Detail (`medium` / `high` / `ultra_high`), Thinking Effort (`low` / `medium` / `high`), and system instruction.
+- **Global Hotkey:** Default `Ctrl+Shift+Space` (configurable in Settings: `Ctrl+Shift+Space`, `Alt+Shift+Space`, `Ctrl+Alt+L`, `Ctrl+Shift+L`, or `F9`). Moves cleanly onto the monitor where your cursor is.
+- **System Tray:** Click the tray icon to toggle the overlay, or right-click for Show/Hide, Always on Top, Hide from Capture, Hide on Click Outside, Allow Local File Search, Settings, and Quit. Closing the window hides it to the tray so the hotkey stays active.
+- **Scoped Local File Search:** Metadata-only search across standard user folders (Desktop, Documents, Downloads, Pictures, Videos, Music, OneDrive). Never reads file contents, skips sensitive/dev directories (`.env`, `.git`, `node_modules`, etc.), and never sends screenshots with file-search queries.
+- **Accessibility:** Settings include High contrast mode, Larger text, Reduce transparency, and Reduce motion toggles persisted locally.
+- **Settings:** Manage your API key (session or local `.env`), test connectivity, rebind the global hotkey, adjust privacy toggles, Image Detail (`medium` / `high` / `ultra_high`), Thinking Effort (`low` / `medium` / `high`), and system instruction.
 
 ## Verification
 
